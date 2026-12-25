@@ -5,7 +5,7 @@ const app = $('#app');
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const KO = ['', '폰', '나이트', '비숍', '룩', '퀸', '킹'];
 // 받침에 맞는 조사: jo('룩', '을를') → '룩을'
-const jo = (w, p) => { const c = w.charCodeAt(w.length - 1) - 0xAC00; const has = c >= 0 && c < 11172 ? c % 28 > 0 : /[1368]$/.test(w); return w + p[has ? 0 : 1]; };
+const jo = (w, p) => { const c = w.charCodeAt(w.length - 1) - 0xAC00; const has = c >= 0 && c < 11172 ? c % 28 > 0 : /[013678]$/.test(w); return w + p[has ? 0 : 1]; };
 const kd = (p, s) => KO[Math.abs(p.b[s])];
 const col = t => t > 0 ? '백' : '흑';
 const wait = ms => new Promise(r => setTimeout(r, ms));
@@ -14,9 +14,10 @@ let PZ = null, BY = {}; // 문제 자료
 
 // ── 저장 ── 기기 저장소에 먼저 쓴다. 로그인한 사람은 계정 저장소에도 쓴다.
 const KEY = 'chess3steps';
-const blank = n => ({name: n, t: 0, open: 0, coach: 3, lvl: 1, les: {}, rev: [], ask: [], games: [], days: {}, win: {}, game: null});
+const blank = n => ({name: n, t: 0, open: 0, coach: 3, lvl: 1, les: {}, rev: [], ask: [], games: [], days: {}, win: {}, run: {}, game: null, task: null});
 let D = {cur: 'p1', snd: 1, tts: 2, p: {p1: blank('첫째'), p2: blank('둘째')}};
 try { const x = JSON.parse(localStorage.getItem(KEY)); if (x && x.p) { D = {...D, ...x}; for (const k of ['p1', 'p2']) D.p[k] = {...blank(k === 'p1' ? '첫째' : '둘째'), ...x.p[k]}; } } catch (e) {}
+for (const k in D.p) { const p = D.p[k]; if (p.game && p.game.les) { p.task = p.game; p.game = null; } } // 예전 기록: 수업 대국을 옮긴다
 const me = () => D.p[D.cur];
 let db = null, uid = null; const tim = {}, busy = {};
 const local = () => { try { localStorage.setItem(KEY, JSON.stringify(D)); } catch (e) {} };
@@ -76,7 +77,7 @@ const spoken = t => t.replace(/^\d+\/\d+\.\s*/, '').replace(/\s*→\s*/g, '에�
 function hush() { clearTimeout(ht); hq = []; uts = []; if (TTS) TTS.cancel(); document.body.classList.remove('talk'); }
 // 거의 동시에 온 글은 이어서 읽는다. 나중에 온 글은 앞의 글을 끊는다.
 function hear(t, force) {
-  if (!canHear() || !(D.tts || force) || !/[가-힣]/.test(t)) return;
+  if (!canHear() || !(D.tts || force) || !/[가-힣]/.test(t) || (!force && $('.exp'))) return; // 설명 창이 열려 있으면 뒤의 글은 읽지 않는다
   const q = hq; hush(); hq = q.concat(t);
   ht = setTimeout(() => {
     // 문장마다 나누어 읽는다. 긴 글은 도중에 끊기는 브라우저가 있다.
@@ -156,8 +157,9 @@ class Board {
   // 칸 누르기 모드
   tap(fn) { this.on = fn; this.mover = null; this.sel = -1; this.el.classList.remove('mv'); this.el.tabIndex = fn ? 0 : -1; }
   // 말 옮기기 모드. fn(m)을 부른다.
-  move(p, fn, base = {}) { this.on = null; this.mover = {p, fn, base, ms: p.moves()}; this.sel = -1; this.el.classList.add('mv'); this.el.tabIndex = 0; this.mark(base); }
-  stop() { this.on = this.mover = null; this.sel = -1; this.el.classList.remove('mv'); }
+  move(p, fn, base = {}) { this.shut(); this.on = null; this.mover = {p, fn, base, ms: p.moves()}; this.sel = -1; this.el.classList.add('mv'); this.el.tabIndex = 0; this.mark(base); }
+  shut() { const d = $('.promo', this.el); if (d) d.remove(); }
+  stop() { this.shut(); this.on = this.mover = null; this.sel = -1; this.el.classList.remove('mv'); }
   press(s) {
     if (this.on) return this.on(s);
     const v = this.mover; if (!v) return;
@@ -170,22 +172,27 @@ class Board {
     const v = this.mover; this.sel = -1; this.mark(v.base);
     if (c.length > 1) { // 승진할 말을 고른다
       const t = v.p.t, d = document.createElement('div'); d.className = 'promo'; d.innerHTML = [5, 2, 4, 3].map(k => `<button data-k="${k}" aria-label="${KO[k]}">${pc(k * t)}</button>`).join(''); this.el.append(d);
-      const k = await new Promise(r => d.addEventListener('pointerdown', e => { e.stopPropagation(); const b = e.target.closest('button'); r(b ? +b.dataset.k : 0); })); d.remove();
+      const k = await new Promise(r => { const f = e => { e.stopPropagation(); const b = e.target.closest('button'); r(b ? +b.dataset.k : 0); }; d.addEventListener('pointerdown', f); d.addEventListener('click', e => { if (!e.detail) f(e); }); }); /* detail 0: 자판으로 누름 */ d.remove(); if (this.mover !== v) return;
       if (!k) { this.back(v.p); return; } c = c.filter(m => m.pr === k);
     }
     v.fn(c[0]);
   }
   down(e) {
-    const s = this.where(e); if (s < 0) return;
-    if (!this.mover) { if (this.on) { e.preventDefault(); this.on(s); } return; }
+    if (e.button) return; const s = this.where(e); if (s < 0) return;
+    if (!this.mover) { // 손을 뗄 때 고른다. 화면을 밀어 올리는 손짓은 고르기가 아니다.
+      const fn = this.on; if (!fn) return; e.preventDefault();
+      const up = q => { if (q.pointerId !== e.pointerId) return; removeEventListener('pointerup', up); removeEventListener('pointercancel', up); if (q.type === 'pointerup' && this.on === fn && this.where(q) === s) fn(s); };
+      addEventListener('pointerup', up); addEventListener('pointercancel', up); return;
+    }
     e.preventDefault();
     const v = this.mover, mine = v.ms.some(m => m.f === s), was = this.sel;
     if (!mine || (was >= 0 && v.ms.some(m => m.f === was && m.to === s))) return this.press(s);
     this.choose(s);
     const o = this.at[s]; if (!o) return;
     const r = this.el.getBoundingClientRect(), x0 = e.clientX, y0 = e.clientY; let drag = false;
-    const mvf = q => { if (!drag && Math.hypot(q.clientX - x0, q.clientY - y0) < 7) return; drag = true; o.e.classList.add('drag'); o.e.style.left = (q.clientX - r.left) / r.width * 100 - 6.25 + '%'; o.e.style.top = (q.clientY - r.top) / r.height * 100 - 9 + '%'; };
+    const mvf = q => { if (q.pointerId !== e.pointerId) return; if (!drag && Math.hypot(q.clientX - x0, q.clientY - y0) < 7) return; drag = true; o.e.classList.add('drag'); o.e.style.left = (q.clientX - r.left) / r.width * 100 - 6.25 + '%'; o.e.style.top = (q.clientY - r.top) / r.height * 100 - 9 + '%'; };
     const end = q => {
+      if (q.pointerId !== e.pointerId) return;
       removeEventListener('pointermove', mvf); removeEventListener('pointerup', end); removeEventListener('pointercancel', end);
       o.e.classList.remove('drag');
       if (!drag) { if (was === s) { this.sel = -1; this.mark(v.base); } return; }
@@ -198,15 +205,14 @@ class Board {
 const RED = '#cf2a1c', BLUE = '#1f6fe0', GOLD = '#b07c00';
 
 // ── 화면 이동 ──
-let view = '', tok = 0, redo = '';
+let view = '', tok = 0;
 const go = h => { if (location.hash === '#' + h) route(); else location.hash = h; };
 // 뒤로 가기에 남지 않는 이동
-const swap = h => { try { location.replace(location.href.split('#')[0] + '#' + h); } catch (e) { go(h); } };
+const swap = h => { if (location.hash === '#' + h) return route(); try { location.replace(location.href.split('#')[0] + '#' + h); } catch (e) { go(h); } };
 function route() {
   const h = location.hash.slice(1) || 'home'; tok++; scrollTo(0, 0); hush(); hs = ['', '']; hf = '';
   if (h.startsWith('l-') && LES[h.slice(2)]) { view = h; return open(LES[h.slice(2)]); }
-  view = {play: 1, game: 1, review: 1, family: 1}[h] ? h : 'home';
-  ({home, play: setup, game: resume, review, family})[view]();
+  const V = {home, play: setup, game: resume, task: resume, review, retask: review, family}; view = V[h] ? h : 'home'; V[view]();
 }
 addEventListener('hashchange', route);
 const star = '<svg viewBox="0 0 24 24"><path d="M12 2l3 6.700 7.200.8-5.400 4.900 1.500 7.200L12 18l-6.300 3.600 1.500-7.200L1.800 9.500 9 8.700z"/></svg>';
@@ -218,9 +224,9 @@ function isOpen(n, p = me()) {
   if (n === 2) return steps(1).every(l => l.opt || got(l.id, p)) || steps(2).some(l => got(l.id, p));
   return isOpen(2, p) && LESSONS.filter(l => l.g === '전술').filter(l => got(l.id, p)).length >= 8;
 }
-function next() {
+function next(not) {
   for (const n of [1, 2, 3]) if (isOpen(n)) { const l = steps(n).find(l => !l.opt && !got(l.id)); if (l) return l; }
-  return LESSONS.filter(l => !l.opt && isOpen(l.st)).sort((a, b) => got(a.id) - got(b.id))[0];
+  return LESSONS.filter(l => !l.opt && isOpen(l.st) && l.id !== not).sort((a, b) => got(a.id) - got(b.id))[0];
 }
 
 function home() {
@@ -238,7 +244,7 @@ function home() {
     <div class="in"><div class="fr"><div id="hb"></div></div><div class="nx"><div class="hd"><h2>${n.t}</h2>${EAR}</div><p>${n.d}</p><button class="go" data-l="${n.id}">${p.les[n.id] || Object.keys(p.les).length ? '이어서 하기' : '시작하기'}</button>${G ? '<button class="alt" data-go="game">두던 판 이어서 두기</button>' : `<button class="alt" data-q="${p.lvl}">바로 체스 두기</button>`}</div></div></section>
     <section class="band play"><h2>체스 두기</h2><p>상대를 누르면 바로 시작한다. 너는 백이다. 코치는 대국이 끝난 뒤에만 말한다.</p>
     <div class="lvs">${[1, 2, 3, 4, 5, 6].map(i => `<button data-q="${i}" class="${i === p.lvl ? 'now' : ''}">${i}. ${LVN[i]}<small>${won(i)}</small></button>`).join('')}</div>
-    <div class="row"><button data-new="cpu">골라서 대국<small>색, 코치, 시작하는 판</small></button><button data-new="duo">둘이서 대국<small>한 화면에서 번갈아 둔다</small></button>${p.game && p.game.done ? '<button data-go="review">지난 대국 복기</button>' : ''}</div></section>
+    <div class="row"><button data-new="cpu">골라서 대국<small>색, 코치, 시작하는 판</small></button><button data-new="duo">둘이서 대국<small>한 화면에서 번갈아 둔다</small></button>${p.game && p.game.done && p.game.mv.length ? '<button data-go="review">지난 대국 복기</button>' : ''}</div></section>
     ${block(1)}${block(2)}${block(3)}
     <footer class="foot">전술 문제는 Lichess 공개 자료(CC0)를 쓴다. 안전 문제는 실제 대국의 판으로 만들었다.</footer>`;
   hero(n);
@@ -255,22 +261,25 @@ function hero(n) {
   B.set(p); for (const m of p.moves().filter(m => m.f === f)) { p.do(m); o[m.to] = p.moves(true).some(x => x.to === m.to) ? 'bad' : 'good'; p.undo(); }
   B.mark(o);
 }
+// 되돌릴 수 없는 단추: 잠시 뒤에 한 번 더 눌러야 한다. 빠르게 두 번 누른 것은 한 번으로 본다.
+const sure = (b, t) => {
+  const d = b.dataset; if (d.y) return Date.now() - d.y > 500;
+  const h = b.innerHTML; d.y = Date.now(); b.textContent = t; setTimeout(() => { if (b.isConnected) { delete d.y; b.innerHTML = h; } }, 3000); return false;
+};
+const live = () => { const g = me().game; return !!g && !g.done && g.mv.length > 1; }; // 두던 판이 있는가
 app.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
   if (d.hear) { // 읽는 중에 누르면 멈춘다
     if (document.body.classList.contains('talk')) return hush();
-    if ($('#say')) { hear(plain($('#say').innerHTML), 1); hear(fbText(), 1); } else hear(`${$('.nx h2').textContent}. ${$('.nx p').textContent}`, 1);
+    if ($('.exp')) hear($('.exp .tx').textContent, 1);
+    else if ($('#say')) { hear(plain($('#say').innerHTML), 1); hear(fbText(), 1); } else hear(`${$('.nx h2').textContent}. ${$('.nx p').textContent}`, 1);
   }
-  else if (d.l) go('l-' + d.l); else if (d.go) go(d.go);
+  else if (d.l) go('l-' + d.l); else if (d.go) (/^re/.test(d.go) ? swap : go)(d.go); // 복기는 끝난 대국 화면을 대신한다
   else if (d.who) { D.cur = d.who; SET.lvl = SET.coach = 0; local(); home(); }
-  else if (d.q) { // 두던 판이 있으면 한 번 더 묻는다
-    const g = me().game;
-    if (g && !g.done && g.mv.length > 1 && !d.y) { const h = b.innerHTML; d.y = 1; b.textContent = '두던 판을 버린다'; setTimeout(() => { if (b.isConnected) { delete d.y; b.innerHTML = h; } }, 2500); }
-    else quick(+d.q);
-  }
+  else if (d.q) { if (!live() || sure(b, '두던 판을 버린다')) quick(+d.q); }
   else if (d.again) quick(G.lvl, G.side, G.coach);
   else if (d.new) { SET.type = d.new; SET.les = null; go('play'); }
-  else if (d.x) { redo = d.x; route(); }
+  else if (d.x) explain(LES[d.x]);
 });
 
 // ── 수업 틀 ──
@@ -283,7 +292,8 @@ const say = (t, s = '', mute) => { $('#say').innerHTML = `<div>${t}${s ? `<br><s
 const fbText = () => { const e = $('#act .fb:not([data-mute])'); return e ? plain(e.innerHTML) : ''; };
 const act = h => { $('#act').innerHTML = h; const t = fbText(), p = hf.replace(/[.\s]+$/, ''); hear(p && t.startsWith(p) ? t.slice(p.length) : t); hf = t; };
 // 단추 하나를 기다린다
-const press = (sel = '[data-a]') => new Promise(r => { for (const b of $$('#act ' + sel)) b.onclick = () => { hush(); r(b.dataset.a); }; });
+// 막 나타난 단추는 잠깐 받지 않는다. '다음'을 두 번 누르면 새 문제의 답까지 눌리기 때문이다.
+const press = (sel = '[data-a]') => new Promise(r => { const t = Date.now(); for (const b of $$('#act ' + sel)) b.onclick = () => { if (Date.now() - t < 300) return; hush(); r(b.dataset.a); }; });
 const fb = (ok, t, s = '') => `<div class="fb ${ok === true ? '' : ok === false ? 'no' : 'nt'}"><b>${t}</b>${s}</div>`;
 const nextBtn = (t = '다음') => `<div class="btns"><button class="go" data-a="n">${t}</button></div>`;
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
@@ -305,18 +315,20 @@ function pick(l, used) {
 }
 
 async function open(l) {
-  if (!isOpen(l.st)) return go('home');
+  if (!isOpen(l.st)) return swap('home');
+  const T = me().task; if (T && !T.done && T.les === l.id && T.mv.length) return swap('task'); // 두던 수업 대국을 잇는다
   if (l.k === 'safe') { SET = {...SET, type: 'cpu', coach: 3, les: 'safe'}; return swap('play'); }
   if (l.k === 'end') return begin({type: 'cpu', start: l.fens, side: 1, lvl: 5, coach: {1: 1, [-1]: 0}, who: {1: D.cur}, les: l.id});
   const my = tok, B = frame(l.t, l.n, l.k === 'line' ? '' : l.id);
   if (l.k === 'line') return line(l, B, my);
   if (!PZ) { say('문제를 불러온다.', '', 1); try { await load(); } catch (e) { act(fb(false, '문제를 불러오지 못했다.', '인터넷 연결을 확인하라.') + '<div class="btns"><button class="go" data-a="r">다시 시도</button></div>'); await press(); return my === tok && route(); } if (my !== tok) return; }
-  const intro = !me().les[l.id] || redo === l.id; redo = '';
+  const intro = !me().les[l.id];
   if (l.demo && intro) { await demo(l, B, my); if (my !== tok) return; }
   else if (intro) { say(l.d); B.set(new Pos(l.k === 'pz' && l.src !== '*' ? BY[l.src || l.id][0][3] : poolOf(l)[0][3])); if (l.id === 'trade') act(points()); act($('#act').innerHTML + nextBtn('시작')); await press(); if (my !== tok) return; }
-  const res = [], used = new Set(), R = rec(l), dots = $$('.dots i');
-  for (let i = 0; i < l.n; i++) {
-    const it = pick(l, used); used.add(it[1]); act('');
+  // run: 풀던 묶음. u는 나온 문제, r은 맞았는지. 나갔다 와도 풀던 문제부터 잇는다.
+  const run = me().run[l.id] = me().run[l.id] || {u: [], r: []}, res = run.r, used = new Set(run.u), R = rec(l), dots = $$('.dots i'); res.forEach((ok, i) => { dots[i].className = ok ? 'o' : 'x'; });
+  for (let i = res.length; i < l.n; i++) {
+    let it = run.u[i] && poolOf(l).find(x => x[1] === run.u[i]); if (!it) { it = pick(l, used); used.add(it[1]); run.u[i] = it[1]; save(); } act('');
     B.stop(); B.mark(); B.arrows();
     const ok = await ({set: qSet, trade: qTrade, thr: qThr, pz: qPz, calc: qCalc, scan: qScan, sweep: qSweep, after: qAfter, next2: qNext})[l.k](l, it, B, my);
     if (my !== tok) return;
@@ -327,18 +339,36 @@ async function open(l) {
     count(me()); save();
     await press(); if (my !== tok) return;
   }
-  const c = res.filter(Boolean).length, s = c === l.n ? 3 : c >= l.n * .875 || (l.n < 8 && c === l.n - 1) ? 2 : c >= l.n * .75 ? 1 : 0;
+  delete me().run[l.id]; const c = res.filter(Boolean).length, s = c === l.n ? 3 : c >= l.n * .875 || (l.n < 8 && c === l.n - 1) ? 2 : c >= l.n * .75 ? 1 : 0;
   finish(l, Math.min(s, 3), `${l.n}문제 중 ${c}문제를 맞혔다.`, c === l.n ? '모두 맞혔다.' : s ? '틀린 문제는 다음 묶음에 다시 나온다.' : `${Math.ceil(l.n * .75)}문제를 맞히면 통과한다. 다시 하라. 문제가 조금 쉬워진다.`);
 }
 function finish(l, s, a, b) {
   const R = rec(l), was = isOpen(2) + isOpen(3); R.n++; R.s = Math.max(R.s, s); save(); snd(s ? 'win' : 'no');
-  const nx = next(), up = isOpen(2) + isOpen(3) > was;
+  const nx = next(l.id), up = isOpen(2) + isOpen(3) > was;
   say(a, b);
   act(`<div class="fb ${s ? '' : 'nt'}"><b>${s ? '통과했다.' : '아직 통과하지 못했다.'}</b>${stars(s)}${up ? '<p>다음 걸음이 열렸다.</p>' : ''}</div><div class="btns"><button data-a="again">다시 하기</button>${s ? `<button class="go" data-l="${nx.id}">다음: ${nx.t}</button>` : ''}</div>`);
   const r = $('[data-a=again]'); r.onclick = () => { go('l-' + l.id); };
 }
 const points = () => `<div class="capd" style="gap:12px;font-weight:600">${[1, 2, 3, 4, 5].map(k => `<span style="display:inline-flex;align-items:center;gap:3px"><svg class="w" viewBox="0 0 40 40" style="width:28px;height:28px"><use href="#p${k}"/></svg>${VAL[k]}점</span>`).join('')}</div>`;
 
+// 설명 창. 풀던 문제 위에 띄운다. 문제와 진행은 그대로 둔다.
+function explain(l) {
+  const w = document.createElement('dialog'), mv = l.demo ? l.demo[1].split(' ') : [], read = t => { if (D.tts) hear(t, 1); }; w.className = 'exp'; w.setAttribute('aria-label', `${l.t} 설명`);
+  w.innerHTML = `<div class="in"><div class="hd"><h2>${l.t}</h2>${EAR}</div>${l.demo ? '<div class="eb"><div></div></div>' : ''}<p class="tx" aria-live="polite">${l.d}</p>${l.id === 'trade' ? points() : ''}<div class="btns">${l.demo ? '<button data-b="d">예시 보기</button>' : ''}<button class="go" data-b="c" autofocus>이어서 하기</button></div></div>`;
+  app.append(w); const tx = $('.tx', w), b = $('[data-b=d]', w);
+  if (b) {
+    const E = new Board($('.eb div', w)); let p = new Pos(l.demo[0]), i = 0; E.set(p);
+    b.onclick = () => { // 한 번 누를 때마다 한 수씩 보인다
+      if (i === mv.length) { p = new Pos(l.demo[0]); i = 0; E.set(p); E.mark(); E.arrows(); tx.textContent = l.d; }
+      else { const m = p.find(mv[i]); p.do(m); E.set(p, m); E.mark({[m.f]: 'last', [m.to]: 'last'}); E.arrows(i % 2 ? [] : targets(p, m.to)); snd(m.x ? 'cap' : 'mv'); tx.textContent = l.demo[2][i++]; }
+      b.textContent = i === mv.length ? '예시 처음으로' : i ? '다음 수' : '예시 보기'; read(tx.textContent);
+    };
+  }
+  $('[data-b=c]', w).onclick = () => w.close();
+  w.onclick = e => { if (e.target === w) w.close(); };
+  w.onclose = () => { w.remove(); hush(); const s = plain($('#say').innerHTML); if (!fbText() && !s.startsWith(l.d)) hear(s); }; // 풀던 문제를 다시 읽어 준다
+  w.showModal(); read(l.d);
+}
 async function demo(l, B, my) {
   const p = new Pos(l.demo[0]); B.set(p); say(l.d); act(nextBtn('예시 보기')); await press(); if (my !== tok) return;
   const mv = l.demo[1].split(' ');
@@ -506,27 +536,28 @@ async function qPz(l, it, B, my) {
   let m = p.find(mv[0]); p.do(m); B.set(p, m); snd(m.x ? 'cap' : 'mv');
   let last = {[m.f]: 'last', [m.to]: 'last'}, clean = true, tries = 0; const seen = p.copy(), arr = [], hist = [m];
   const ask = () => say(l.q, `${col(side)} 차례다. 너는 ${col(side)}이다.`); ask();
-  const tools = h => act((h || '') + `<div class="btns"><button data-a="h">힌트</button><button data-a="s">답 보기</button></div>`);
+  const tools = (h, off = '') => act((h || '') + `<div class="btns"><button data-a="h" ${off}>힌트</button><button data-a="s" ${off}>답 보기</button></div>`);
   let i = 1;
   while (i < mv.length) {
     const want = p.find(mv[i]); let hint = 0; tools();
     for (;;) {
       const r = await new Promise(res => {
+        const last1 = hint ? {...last, [want.f]: 'pick'} : last; // 힌트로 알려 준 말은 계속 표시한다
         for (const b of $$('#act [data-a]')) b.onclick = () => res(b.dataset.a);
         if (l.blind) {
-          let f = -1; const q = p.moves(); B.mark(last);
-          B.tap(s => { if (f < 0) { f = s; B.mark({...last, [s]: 'pick'}); } else if (f === s) { f = -1; B.mark(last); } else { const c = q.filter(x => x.f === f && x.to === s); res(c.find(x => uci(x) === mv[i]) || c[0] || [f, s]); } });
-        } else B.move(p, res, last);
+          let f = -1; const q = p.moves(); B.mark(last1);
+          B.tap(s => { if (f < 0) { f = s; B.mark({...last, [s]: 'pick'}); } else if (f === s) { f = -1; B.mark(last1); } else { const c = q.filter(x => x.f === f && x.to === s); res(c.find(x => uci(x) === mv[i]) || c[0] || [f, s]); } });
+        } else B.move(p, res, last1);
       });
       if (my !== tok) return; B.stop(); B.mark(last);
-      if (r === 'h') { clean = false; hint++; B.arrows(hint > 1 ? [...arr, [want.f, want.to, GOLD]] : arr); B.mark({...last, [want.f]: 'pick'}); if (hint > 1) say('화살표대로 두어라.'); else say(`${name(want.f)} ${jo(KO[want.p], '을를')} 써라.`); last = {...last}; tools(); continue; }
+      if (r === 'h') { clean = false; hint++; B.arrows(hint > 1 ? [...arr, [want.f, want.to, GOLD]] : arr); if (hint > 1) say('화살표대로 두어라.'); else say(`${name(want.f)} ${jo(KO[want.p], '을를')} 써라.`); tools(); continue; }
       if (r === 's') { clean = false; m = want; break; }
       if (Array.isArray(r)) { clean = false; snd('no'); B.arrows(arr); tools(fb(false, '둘 수 없는 수다.', `<p>${p.b[r[0]] * side > 0 ? '그 말은 그 칸으로 갈 수 없다.' : '지금 그 칸에는 네 말이 없다.'} 앞의 수를 다시 생각하라.</p>`)); continue; }
       let good = uci(r) === mv[i]; if (!good) { p.do(r); good = p.mate(); p.undo(); if (good) mv.length = i + 1; }
       if (good) { m = r; break; }
       clean = false; tries++; snd('no');
       const [t, a] = punish(p, r);
-      if (!l.blind) { const q = p.copy(); q.do(r); B.set(q, r); await wait(350); if (my !== tok) return; B.arrows(a); tools(fb(false, '다른 수가 더 좋다.', t ? `<p>${t}</p>` : '<p>체크, 잡기, 공격의 순서로 다시 보라.</p>')); await wait(t ? 1300 : 500); if (my !== tok) return; B.back(p); B.set(p); B.arrows(); }
+      if (!l.blind) { const q = p.copy(); q.do(r); B.set(q, r); await wait(350); if (my !== tok) return; B.arrows(a); const no = fb(false, '다른 수가 더 좋다.', t ? `<p>${t}</p>` : '<p>체크, 잡기, 공격의 순서로 다시 보라.</p>'); tools(no, 'disabled'); await wait(t ? 1300 : 500); if (my !== tok) return; B.back(p); B.set(p); B.arrows(); tools(no); }
       else tools(fb(false, '다른 수가 더 좋다.', '<p>상대의 답까지 다시 읽어라.</p>'));
     }
     for (const u of [0, 1]) { // 내 수, 그다음 상대의 답
@@ -614,7 +645,8 @@ function setup() {
       ${S.weak ? `<div class="fld"><span>받는 도움</span>${seg('wc', S.wc, COACH)}<small>${CT[S.wc]}</small></div><div class="fld"><span>상대가 덜어 내는 말</span>${seg('odds', S.odds, O)}<small>차이가 크면 큰 말을 덜어라. 도움을 받는 사람이 두 판을 이어서 이기면 한 단계 작은 말로 바꾸어라.</small></div>` : ''}`}
     <button class="go" style="min-height:56px;font-size:18px" id="st">대국 시작</button></div></main>`;
   for (const b of $$('.seg button')) b.onclick = () => { const v = b.dataset.v; S[b.dataset.k] = /^-?\d$/.test(v) ? +v : v; if (b.dataset.k === 'type') S.les = null; const y = scrollY; setup(); scrollTo(0, y); };
-  $('#st').onclick = async () => {
+  $('#st').onclick = async e => {
+    if (!S.les && live() && !sure(e.currentTarget, '두던 판을 버리고 시작한다')) return;
     let start = START;
     if (S.type === 'cpu') { p.lvl = S.lvl; if (!S.les) p.coach = S.coach; const side = S.side || (Math.random() < .5 ? 1 : -1); const les = S.les;
       if (S.mid) { try { await load(); } catch (e) { $('#st').textContent = '문제를 불러오지 못했다. 다시 눌러라.'; return; } const c = BY.mid.filter(x => (x[3].split(' ')[1] === 'w') === (side > 0)); start = c[Math.random() * c.length | 0][3]; }
@@ -627,11 +659,11 @@ function setup() {
 
 // ── 대국 ──
 let G, P, B; // 대국 기록, 현재 판, 체스판
-function begin(o) { me().game = {...o, mv: [], ev: [], ask: 0, askOk: 0, done: null, d: today()}; save(); (LES[o.les]?.k === 'end' ? swap : go)('game'); }
+function begin(o) { const k = o.les ? 'task' : 'game'; me()[k] = {...o, mv: [], ev: [], ask: 0, askOk: 0, done: null, d: today()}; save(); (LES[o.les]?.k === 'end' ? swap : go)(k); }
 // 설정 없이 바로 시작한다
 function quick(lvl, side = 1, coach = {[side]: 1, [-side]: 0}) { me().lvl = lvl; SET.lvl = 0; begin({type: 'cpu', start: START, side, lvl, coach, who: {[side]: D.cur}}); }
 function resume() {
-  G = me().game; if (!G) return go('home'); if (G.done) return go('review');
+  G = me()[view]; if (!G) return swap('home'); if (G.done) return swap(view === 'game' ? 'review' : G.les === 'safe' ? 'retask' : 'home');
   P = new Pos(G.start); for (const u of G.mv) P.do(P.find(u));
   const l = LES[G.les]; B = frame(l ? l.t : G.type === 'duo' ? '둘이서 대국' : `컴퓨터 ${G.lvl}. ${LVN[G.lvl]}`, 0);
   B.turn(G.type === 'duo' ? !G.fix && P.t < 0 : G.side < 0); B.set(P); zone = false; turn();
@@ -640,8 +672,7 @@ let zone = false, eye = -1, tip = null;
 const lastMark = () => { const u = G.mv[G.mv.length - 1], o = u ? {[sq(u)]: 'last', [sq(u.slice(2))]: 'last'} : {}; if (P.check()) o[P.k[P.t]] = 'chk'; return o; };
 const base = () => { const o = lastMark(); if (zone) for (let s = 0; s < 128; s++) if (!(s & 136) && P.hit(s, -P.t)) o[s] = (o[s] ? o[s] + ' ' : '') + 'zone'; return o; };
 function lost() { // 잡힌 말
-  const c = {1: [], [-1]: []}, n = {}; for (const v of new Pos(G.start).b) n[v] = (n[v] || 0) + 1; for (const v of P.b) n[v] = (n[v] || 0) - 1;
-  let d = 0; for (const v of [5, 4, 3, 2, 1]) for (const t of [1, -1]) for (let i = 0; i < (n[v * t] || 0); i++) c[t].push(v * t); for (const v of P.b) if (Math.abs(v) < 6) d += Math.sign(v) * VAL[Math.abs(v)];
+  const c = {1: [], [-1]: []}; let t = P.h.length % 2 ? -P.t : P.t, d = 0; for (const [m] of P.h) { t = -t; if (m.x) c[t].push(m.x * t); } for (const k in c) c[k].sort((a, b) => Math.abs(b) - Math.abs(a)); for (const v of P.b) if (Math.abs(v) < 6) d += Math.sign(v) * VAL[Math.abs(v)];
   const h = t => `<span class="capd">${c[t].map(pc).join('')}</span>`; return `<div class="cnt"><span>${h(1)}${h(-1)}</span><span>말 점수: ${d === 0 ? '같다' : `${col(d)} +${Math.abs(d)}`}</span></div>`;
 }
 function log() { // 둔 수의 목록
@@ -676,7 +707,7 @@ async function turn() {
 }
 function tools() {
   const n = G.type === 'duo' ? 1 : P.t === G.side ? 2 : 1, cpu = G.type === 'cpu' && P.t !== G.side, off = cpu ? 'disabled' : '';
-  act(lost() + `<div class="btns tri"><button data-a="u" ${G.mv.length < n || cpu ? 'disabled' : ''}>무르기</button>${G.les ? '' : `<button data-a="i" ${off}>힌트</button>`}<button data-a="t">${G.type === 'duo' ? (G.fix ? '판 돌리기' : '판 고정') : '판 뒤집기'}</button><button data-a="v" ${off}>한 말씩 보기</button><button data-a="z" aria-pressed="${zone}">${zone ? '공격 칸 끄기' : '상대 공격 칸'}</button><button data-a="q">그만두기</button></div>` + log());
+  act(lost() + `<div class="btns tri"><button data-a="u" ${G.mv.length < n || cpu ? 'disabled' : ''}>무르기</button>${G.les ? '' : `<button data-a="i" ${off}>힌트</button>`}<button data-a="t">${G.type === 'duo' ? (G.fix ? '판 돌리기' : '판 고정') : '판 뒤집기'}</button><button data-a="v" ${off}>한 말씩 보기</button><button data-a="z" ${off} aria-pressed="${zone}">${zone ? '공격 칸 끄기' : '상대 공격 칸'}</button><button data-a="q">그만두기</button></div>` + log());
   const lg = $('.log'); if (lg) lg.scrollTop = lg.scrollHeight;
   // 힌트: 처음에는 쓸 말만, 한 번 더 누르면 갈 칸까지 알려 준다
   if (!G.les) $('[data-a=i]').onclick = async e => {
@@ -691,7 +722,7 @@ function tools() {
     B.turn(!B.flip); B.sel = -1; B.mark(B.mover ? B.mover.base : lastMark());
   };
   $('[data-a=u]').onclick = () => { let k = n; while (k--) { const m = P.h[P.h.length - 1][0]; P.undo(); G.mv.pop(); B.back(P, m); } G.ev = G.ev.filter(e => e.n < G.mv.length); save(); tok++; turn(); };
-  $('[data-a=z]').onclick = () => { zone = !zone; tok++; if (G.type === 'cpu' && P.t !== G.side) zone = !zone; else turn(); };
+  $('[data-a=z]').onclick = () => { zone = !zone; tok++; turn(); };
   $('[data-a=v]').onclick = () => {
     const l = enemies(P, -P.t), v = B.mover; if (!v) return; eye++; B.sel = -1;
     if (eye >= l.length) { eye = -1; v.base = base(); B.mark(v.base); B.arrows(); say('모두 보았다. 이제 네 수를 찾아라.'); return; }
@@ -699,13 +730,13 @@ function tools() {
     v.base = o; B.mark(o); B.arrows(x.a); const w = uniq(x.a.map(a => a[1])).map(s => `${name(s)} ${kd(P, s)}`);
     say(`${eye + 1}/${l.length}. 상대 ${x.k === 1 ? '폰들' : `${name(x.s[0])} ${KO[x.k]}`}: ${w.length ? w.join(', ') + ' 공격' : '공격하는 말이 없다.'}`, '단추를 다시 누르면 다음 말을 본다.');
   };
-  $('[data-a=q]').onclick = async e => { const b = e.target; if (b.dataset.y) { tok++; over('quit'); } else { b.dataset.y = 1; b.textContent = '정말 그만둔다'; setTimeout(() => { if (b.isConnected) { delete b.dataset.y; b.textContent = '그만두기'; } }, 2500); } };
+  $('[data-a=q]').onclick = async e => { if (sure(e.currentTarget, '정말 그만둔다')) { tok++; over('quit'); } };
 }
 function commit(m) { P.do(m); G.mv.push(uci(m)); B.arrows(); B.set(P, m); B.mark(lastMark()); snd(m.x ? 'cap' : 'mv'); save(); }
 
 // 사람의 수를 검사한다
 async function human1(m, my) {
-  B.stop(); const side = P.t, c = G.coach[side], end = LES[G.les]?.k === 'end';
+  if (my !== tok) return; B.stop(); const side = P.t, c = G.coach[side], end = LES[G.les]?.k === 'end';
   const L = P.loss(m); let min = L.n; if (L.n >= 2) for (const x of P.moves()) { min = Math.min(min, P.loss(x).n); if (min < 2) break; }
   P.do(m); const win = P.mate(), k1 = win ? null : P.mate1(), hit = win ? [] : [...new Set(P.moves(true).filter(x => x.to === m.to).map(x => x.f))], pin = P.hitters(m.to, P.t); const stale = !win && P.over() === 'stale'; P.undo();
   const danger = !win && L.n >= 2 && L.n - min >= 1; let k2 = null; if (k1) k2 = P.moves().some(x => { P.do(x); const r = !P.mate1(); P.undo(); return r; });
@@ -762,7 +793,7 @@ function over(r) {
   if (l && l.id === 'safe') {
     const g = gave(human), full = half >= 15 || r === 'mate';
     finish(l, !full ? 0 : g === 0 ? 3 : g <= 1 ? 2 : g <= 3 ? 1 : 0, T, full ? `공짜로 준 말은 ${g}개다. 질문 ${G.ask}개 중 ${G.askOk}개를 맞혔다.` : '15수 이상 두어야 통과한다.');
-    $('.btns').insertAdjacentHTML('afterbegin', '<button data-go="review">복기</button>'); return;
+    $('.btns').insertAdjacentHTML('afterbegin', '<button data-go="retask">복기</button>'); return;
   }
   const a = p.ask.slice(-20), good = human && G.coach[human] === 3 && a.length >= 15 && a.filter(Boolean).length / a.length >= .85;
   say(T, good ? '질문의 정답률이 85%를 넘었다. 다음 대국에서는 코치를 "경고만 한다"로 바꾸어라.' : '');
@@ -772,20 +803,20 @@ function over(r) {
 }
 // ── 복기 ──
 function review() {
-  G = me().game; if (!G || !G.done) return go('home');
+  G = me()[view === 'retask' ? 'task' : 'game']; if (!G || !G.done) return swap('home');
   const S = [new Pos(G.start).fen()], q = new Pos(G.start), M = []; for (const u of G.mv) { const m = q.find(u); M.push(m); q.do(m); S.push(q.fen()); }
   B = frame('복기', 0); B.turn(G.side < 0); const st0 = new Pos(G.start).t;
-  let i = G.ev.length ? G.ev[0].n : 0; const ev = n => G.ev.filter(e => e.n === n);
-  const who = e => G.type === 'duo' ? esc(D.p[G.who[e.w]].name) + ': ' : '', no = n => Math.floor(n / 2) + 1;
+  const at = e => e.k === 'gave' ? e.n + 1 : e.n; let i = G.ev.length ? at(G.ev[0]) : 0; // i: 보고 있는 판. 내준 말은 둔 뒤의 판에서, 놓친 말은 두기 전의 판에서 보인다.
+  const who = e => G.type === 'duo' ? esc(D.p[G.who[e.w]].name) + ': ' : '', no = n => Math.floor((n + (st0 < 0)) / 2) + 1;
   const show = () => {
-    // i: 지금까지 둔 수의 개수. 실수 e.n은 e.n번째 수를 두기 직전이다.
-    const e = ev(i)[0], after = e && e.k === 'gave', k = after ? i + 1 : i, p = new Pos(S[k]), m = M[k - 1]; B.set(p, m && B.k === k - 1 ? m : null); B.k = k;
-    B.mark(m ? {[m.f]: 'last', [m.to]: 'last'} : {}); B.arrows(e && e.a ? [[sq(e.a), sq(e.a.slice(2)), e.k === 'gave' ? RED : BLUE]] : []);
-    if (e) say(e.k === 'gave' ? (e.v ? `${who(e)}이 수로 ${jo(KO[e.v], '을를')} 내주었다.` : `${who(e)}이 수로 체크메이트를 허락했다.`) : `${who(e)}공짜 ${jo(KO[e.v], '을를')} 놓쳤다.`, e.k === 'gave' ? `${no(e.n)}번째 수다. 더 안전한 칸은 어디인가?` : `${no(e.n)}번째 수다. 화살표대로 잡을 수 있었다.`);
+    const E = G.ev.filter(e => at(e) === i), p = new Pos(S[i]), m = M[i - 1]; B.set(p, m && B.k === i - 1 ? m : null); B.k = i;
+    B.mark(m ? {[m.f]: 'last', [m.to]: 'last'} : {}); B.arrows(E.filter(e => e.a).map(e => [sq(e.a), sq(e.a.slice(2)), e.k === 'gave' ? RED : BLUE]));
+    const tell = e => e.k === 'gave' ? (e.v ? `${who(e)}이 수로 ${jo(KO[e.v], '을를')} 내주었다.` : `${who(e)}이 수로 체크메이트를 허락했다.`) : `${who(e)}공짜 ${jo(KO[e.v], '을를')} 놓쳤다.`, e = E[0];
+    if (e) say(tell(e), E[1] ? tell(E[1]) : e.k === 'gave' ? `${no(e.n)}번째 수다. 더 안전한 칸은 어디인가?` : `${no(e.n)}번째 수다. 화살표대로 잡을 수 있었다.`);
     else say(i ? `${no(i - 1)}번째 수, ${col(i % 2 ? st0 : -st0)} ${KO[M[i - 1].p]} ${name(M[i - 1].f)} → ${name(M[i - 1].to)}` : '시작 판이다.', G.ev.length ? '' : '공짜로 준 말이 없다.');
-    act(`<div class="btns"><button data-a="b" ${i ? '' : 'disabled'}>앞의 수</button><button data-a="f" ${i < M.length ? '' : 'disabled'}>다음 수</button></div>${G.ev.length ? `<div class="evs">${G.ev.map((x, j) => `<button data-e="${j}" aria-current="${x.n === i}">${no(x.n)}번째 수. ${who(x)}${x.k === 'gave' ? (x.v ? `${jo(KO[x.v], '을를')} 내주었다` : '메이트를 허락했다') : `공짜 ${jo(KO[x.v], '을를')} 놓쳤다`}</button>`).join('')}</div>` : ''}`);
+    act(`<div class="btns"><button data-a="b" ${i ? '' : 'disabled'}>앞의 수</button><button data-a="f" ${i < M.length ? '' : 'disabled'}>다음 수</button></div>${G.ev.length ? `<div class="evs">${G.ev.map((x, j) => `<button data-e="${j}" aria-current="${at(x) === i}">${no(x.n)}번째 수. ${who(x)}${x.k === 'gave' ? (x.v ? `${jo(KO[x.v], '을를')} 내주었다` : '메이트를 허락했다') : `공짜 ${jo(KO[x.v], '을를')} 놓쳤다`}</button>`).join('')}</div>` : ''}`);
     $('[data-a=b]').onclick = () => { i--; show(); }; $('[data-a=f]').onclick = () => { i++; show(); };
-    for (const b of $$('[data-e]')) b.onclick = () => { i = G.ev[+b.dataset.e].n; show(); };
+    for (const b of $$('[data-e]')) b.onclick = () => { i = at(G.ev[+b.dataset.e]); show(); };
   };
   show();
 }
@@ -807,7 +838,7 @@ function family() {
   for (const b of $$('[data-o]')) b.onclick = () => { D.p[b.dataset.o].open = +b.dataset.v; save(b.dataset.o); const y = scrollY; family(); scrollTo(0, y); };
   for (const b of $$('[data-s]')) b.onclick = () => { D.snd = +b.dataset.s; local(); snd('ok'); const y = scrollY; family(); scrollTo(0, y); };
   for (const b of $$('[data-t]')) b.onclick = () => { D.tts = +b.dataset.t; local(); hush(); const y = scrollY; family(); scrollTo(0, y); if (D.tts) hear('이 빠르기로 읽는다.'); };
-  for (const b of $$('[data-r]')) b.onclick = () => { const k = b.dataset.r; if (!b.dataset.y) { b.dataset.y = 1; b.textContent = '정말 지운다. 되돌릴 수 없다.'; return; } D.p[k] = {...blank(D.p[k].name), open: D.p[k].open}; save(k); family(); };
+  for (const b of $$('[data-r]')) b.onclick = () => { const k = b.dataset.r; if (!sure(b, '정말 지운다. 되돌릴 수 없다.')) return; D.p[k] = {...blank(D.p[k].name), open: D.p[k].open}; save(k); family(); };
 }
 
 async function load() {

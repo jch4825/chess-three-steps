@@ -14,6 +14,8 @@
 <style>
 :root{color-scheme:light dark;--sun:light-dark(#ffc81e,#54430a);--bg:light-dark(#ffffff,#1f1b10);--ink:light-dark(#1f1b14,#fff4cf);--soft:light-dark(#f3f1ea,#302a19);--line:light-dark(#d8d3c4,#50472d);--mute:light-dark(#665f50,#c9bd97);
 --btn:light-dark(#1f1b14,#ffc81e);--btnt:light-dark(#ffffff,#1f1b14);--red:light-dark(#cf2a1c,#e5483a);--blue:light-dark(#155fc9,#3f86ea);--lt:#eceae3;--dk:#8f9aa5}
+/* light-dark()를 모르는 오래된 기기: 밝은 색만 쓴다 */
+@supports not (color:light-dark(#fff,#000)){:root{--sun:#ffc81e;--bg:#fff;--ink:#1f1b14;--soft:#f3f1ea;--line:#d8d3c4;--mute:#665f50;--btn:#1f1b14;--btnt:#fff;--red:#cf2a1c;--blue:#155fc9}.st svg.on{fill:#e0a000!important}.ord span{background:#dfe3e7}}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%}
@@ -39,7 +41,7 @@ button:disabled{opacity:.4;cursor:default}
 </defs></svg>
 <style>
 .bd{position:relative;aspect-ratio:1;width:100%;user-select:none;-webkit-user-select:none;overflow:hidden;border-radius:6px;background:var(--dk)}
-.bd.mv{touch-action:none}
+.bd{touch-action:manipulation}.bd.mv{touch-action:none}
 .sqs{position:absolute;inset:0;display:grid;grid-template:repeat(8,1fr)/repeat(8,1fr)}
 .sqs i{position:relative;background:var(--dk);font:600 13px/1 'IBM Plex Sans KR',sans-serif;color:#4c5660}
 .sqs i.l{background:var(--lt)}
@@ -135,6 +137,8 @@ button:disabled{opacity:.4;cursor:default}
 .log{list-style:none;margin:0;padding:8px 10px;max-height:128px;overflow-y:auto;background:var(--soft);border-radius:10px;font-size:15px}.log li{display:grid;grid-template-columns:32px 1fr 1fr;align-items:center;min-height:28px}.log i{font-style:normal;color:var(--mute)}.log span{display:flex;align-items:center;gap:2px}.log svg{width:22px;height:22px}
 @media(min-width:860px){.log{max-height:min(300px,calc(100vh - 330px))}}
 .ord{display:flex;gap:4px}.ord span{flex:0 1 40px;aspect-ratio:1;border-radius:8px;background:light-dark(#dfe3e7,#c9cfd6);padding:3px;border:3px solid transparent}.ord svg{display:block;width:100%;height:100%}.ord .c{background:#ffc81e;border-color:var(--ink)}.ord .o{border-color:var(--blue)}.ord .x{border-color:var(--red)}
+.exp{border:0;border-radius:14px;padding:0;width:min(92vw,440px);max-height:92vh;overflow:auto;background:var(--bg);color:var(--ink)}.exp::backdrop{background:#1f1b14b0}
+.exp .in{display:grid;gap:14px;padding:18px}.exp .hd{justify-content:space-between}.exp h2{font-size:26px}.exp .eb{width:min(100%,340px,44vh);margin-inline:auto}.exp .tx{font-size:17px;min-height:4.5em}
 /* 양식 */
 .pg{padding:20px max(16px,calc(50vw - 340px)) 40px;display:grid;gap:22px}
 .pg h2{font-size:26px}
@@ -150,8 +154,9 @@ input[type=text]{width:100%;min-height:46px;font-size:17px;border:2px solid var(
 .evs [aria-current=true]{box-shadow:inset 0 0 0 3px var(--ink)}
 .big{font:400 40px/1.1 'Do Hyeon',sans-serif}
 </style>
-<script src="engine.js"></script>
-<script src="lessons.js"></script>
-<script src="app.js"></script>
+<!-- 파일을 고치면 v 숫자를 올린다. 브라우저가 예전 파일을 쓰지 않게 한다. -->
+<script src="engine.js?v=3"></script>
+<script src="lessons.js?v=3"></script>
+<script src="app.js?v=3"></script>
 </body>
 </html>
