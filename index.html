@@ -119,7 +119,10 @@ button:disabled{opacity:.4;cursor:default}
 .bar button{background:transparent;padding:8px 12px;border:2px solid var(--ink)}
 .dots{display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end;max-width:84px}.dots i{width:12px;height:12px;border-radius:50%;border:2px solid var(--ink)}.dots .o{background:var(--blue)}.dots .x{background:var(--red)}
 .stage{flex:1;display:grid;gap:10px;align-content:start;justify-items:center;padding-bottom:16px}
-.say{width:100%;max-width:620px;padding:10px 16px 0;font-weight:600;font-size:17px;line-height:1.4;min-height:58px;display:grid;align-content:center}
+.say{width:100%;max-width:620px;padding:10px 16px 0;font-weight:600;font-size:17px;line-height:1.4;min-height:58px;display:grid;grid-template-columns:1fr auto;gap:10px;align-items:center}
+.ear{width:44px;height:44px;padding:9px;border-radius:50%}.ear svg{display:block;width:100%;height:100%;fill:currentColor}.ear .wv{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+.talk .ear{background:var(--btn);color:var(--btnt)}.deaf .ear{display:none}
+.hd{display:flex;align-items:center;gap:12px}.hero .ear{background:transparent;border:2px solid var(--ink);padding:7px}.talk .hero .ear{background:var(--ink);color:var(--bg)}
 .say small{font-size:14px;font-weight:400;color:var(--mute)}
 .bdw{width:min(100%,620px,max(300px,calc(100vh - 262px)))}
 .act{width:100%;max-width:620px;padding:0 16px;display:grid;gap:10px}

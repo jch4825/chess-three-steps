@@ -15,7 +15,7 @@ let PZ = null, BY = {}; // 문제 자료
 // ── 저장 ── 기기 저장소에 먼저 쓴다. 로그인한 사람은 계정 저장소에도 쓴다.
 const KEY = 'chess3steps';
 const blank = n => ({name: n, t: 0, open: 0, coach: 3, lvl: 1, les: {}, rev: [], ask: [], games: [], days: {}, win: {}, game: null});
-let D = {cur: 'p1', snd: 1, p: {p1: blank('첫째'), p2: blank('둘째')}};
+let D = {cur: 'p1', snd: 1, tts: 2, p: {p1: blank('첫째'), p2: blank('둘째')}};
 try { const x = JSON.parse(localStorage.getItem(KEY)); if (x && x.p) { D = {...D, ...x}; for (const k of ['p1', 'p2']) D.p[k] = {...blank(k === 'p1' ? '첫째' : '둘째'), ...x.p[k]}; } } catch (e) {}
 const me = () => D.p[D.cur];
 let db = null, uid = null; const tim = {}, busy = {};
@@ -57,6 +57,38 @@ function snd(k) {
     for (const [f, d, v] of N) { const o = AC.createOscillator(), g = AC.createGain(); o.type = k === 'mv' || k === 'cap' ? 'triangle' : 'sine'; o.frequency.value = f; g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(.001, t + d); o.connect(g).connect(AC.destination); o.start(t); o.stop(t + d + .02); t += d * .85; }
   } catch (e) {}
 }
+
+// ── 읽어 주기 ── 브라우저의 한국어 음성을 쓴다. 기기 안에 있는 음성을 먼저 고른다.
+const TTS = window.speechSynthesis && window.SpeechSynthesisUtterance ? speechSynthesis : null;
+let voice = null, vn = 0, hq = [], ht = 0, uts = [], hs = ['', ''], hf = ''; // hs, hf: 마지막으로 읽은 안내와 답
+const voices = () => {
+  if (TTS) { const l = TTS.getVoices(), k = l.filter(v => /^ko/i.test(v.lang)); vn = l.length; voice = k.find(v => v.localService) || k[0] || null; }
+  document.body.classList.toggle('deaf', !canHear());
+};
+const canHear = () => !!TTS && (!!voice || !vn);
+voices(); if (TTS && TTS.addEventListener) TTS.addEventListener('voiceschanged', voices);
+const LET = {a: '에이', b: '비', c: '씨', d: '디', e: '이', f: '에프', g: '지', h: '에이치'}, DIG = ' 일이삼사오육칠팔';
+const plain = h => { const e = document.createElement('div'); e.innerHTML = h.replace(/<\/(p|b|div)>|<br>/g, '. $&'); return e.textContent; };
+// 칸 이름과 기호를 우리말로 읽게 바꾼다: 'e4' → '이 사'
+const spoken = t => t.replace(/^\d+\/\d+\.\s*/, '').replace(/\s*→\s*/g, '에서 ')
+  .replace(/(^|[^a-z])([a-h])([1-8])(?!\d)/g, (_, x, f, r) => `${x}${LET[f]} ${DIG[r]}`).replace(/(^|[^a-z])([a-h])(?= 폰)/g, (_, x, f) => x + LET[f])
+  .replace(/\+(?=\d)/g, '플러스 ').replace(/−(?=\d)/g, '마이너스 ').replace(/[()]/g, ', ').replace(/([.?!])(\s*\.)+/g, '$1').replace(/\s+/g, ' ');
+function hush() { clearTimeout(ht); hq = []; uts = []; if (TTS) TTS.cancel(); document.body.classList.remove('talk'); }
+// 거의 동시에 온 글은 이어서 읽는다. 나중에 온 글은 앞의 글을 끊는다.
+function hear(t, force) {
+  if (!canHear() || !(D.tts || force) || !/[가-힣]/.test(t)) return;
+  const q = hq; hush(); hq = q.concat(t);
+  ht = setTimeout(() => {
+    // 문장마다 나누어 읽는다. 긴 글은 도중에 끊기는 브라우저가 있다.
+    const mine = uts = hq.flatMap(x => spoken(x).match(/[^.?!]+[.?!]*/g) || []).filter(x => /[가-힣]/.test(x)).map(x => { const u = new SpeechSynthesisUtterance(x.trim()); u.lang = 'ko-KR'; if (voice) u.voice = voice; u.rate = D.tts === 1 ? .75 : 1; return u; });
+    hq = []; const end = () => { if (uts === mine) document.body.classList.remove('talk'); };
+    mine[mine.length - 1].onend = end; for (const u of mine) { u.onerror = end; TTS.speak(u); } document.body.classList.add('talk');
+  }, 80);
+}
+// 휴대 기기는 화면을 처음 누를 때 소리를 열어야 한다
+addEventListener('click', () => { if (TTS && D.tts && !TTS.speaking) TTS.speak(new SpeechSynthesisUtterance('')); }, {once: true, capture: true});
+addEventListener('pagehide', hush); document.addEventListener('visibilitychange', () => { if (document.hidden) hush(); });
+const EAR = '<button class="ear" data-hear="1" aria-label="소리로 듣기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500z"/><path class="wv" d="M15 9a4.200 4.200 0 0 1 0 6M17.600 6.300a8 8 0 0 1 0 11.400"/></svg></button>';
 
 // ── 컴퓨터 ──
 let wk = null, wid = 0; const wq = {};
@@ -171,7 +203,7 @@ const go = h => { if (location.hash === '#' + h) route(); else location.hash = h
 // 뒤로 가기에 남지 않는 이동
 const swap = h => { try { location.replace(location.href.split('#')[0] + '#' + h); } catch (e) { go(h); } };
 function route() {
-  const h = location.hash.slice(1) || 'home'; tok++; scrollTo(0, 0);
+  const h = location.hash.slice(1) || 'home'; tok++; scrollTo(0, 0); hush(); hs = ['', '']; hf = '';
   if (h.startsWith('l-') && LES[h.slice(2)]) { view = h; return open(LES[h.slice(2)]); }
   view = {play: 1, game: 1, review: 1, family: 1}[h] ? h : 'home';
   ({home, play: setup, game: resume, review, family})[view]();
@@ -203,7 +235,7 @@ function home() {
   };
   app.innerHTML = `<section class="hero"><div class="top"><h1>체스 세 걸음</h1><button class="gear" data-go="family">설정·기록</button></div>
     <div class="who" role="group" aria-label="학생 고르기">${['p1', 'p2'].map(k => `<button data-who="${k}" aria-pressed="${k === D.cur}">${esc(D.p[k].name)}</button>`).join('')}</div>
-    <div class="in"><div class="fr"><div id="hb"></div></div><div class="nx"><h2>${n.t}</h2><p>${n.d}</p><button class="go" data-l="${n.id}">${p.les[n.id] || Object.keys(p.les).length ? '이어서 하기' : '시작하기'}</button>${G ? '<button class="alt" data-go="game">두던 판 이어서 두기</button>' : `<button class="alt" data-q="${p.lvl}">바로 체스 두기</button>`}</div></div></section>
+    <div class="in"><div class="fr"><div id="hb"></div></div><div class="nx"><div class="hd"><h2>${n.t}</h2>${EAR}</div><p>${n.d}</p><button class="go" data-l="${n.id}">${p.les[n.id] || Object.keys(p.les).length ? '이어서 하기' : '시작하기'}</button>${G ? '<button class="alt" data-go="game">두던 판 이어서 두기</button>' : `<button class="alt" data-q="${p.lvl}">바로 체스 두기</button>`}</div></div></section>
     <section class="band play"><h2>체스 두기</h2><p>상대를 누르면 바로 시작한다. 너는 백이다. 코치는 대국이 끝난 뒤에만 말한다.</p>
     <div class="lvs">${[1, 2, 3, 4, 5, 6].map(i => `<button data-q="${i}" class="${i === p.lvl ? 'now' : ''}">${i}. ${LVN[i]}<small>${won(i)}</small></button>`).join('')}</div>
     <div class="row"><button data-new="cpu">골라서 대국<small>색, 코치, 시작하는 판</small></button><button data-new="duo">둘이서 대국<small>한 화면에서 번갈아 둔다</small></button>${p.game && p.game.done ? '<button data-go="review">지난 대국 복기</button>' : ''}</div></section>
@@ -225,7 +257,11 @@ function hero(n) {
 }
 app.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
-  if (d.l) go('l-' + d.l); else if (d.go) go(d.go);
+  if (d.hear) { // 읽는 중에 누르면 멈춘다
+    if (document.body.classList.contains('talk')) return hush();
+    if ($('#say')) { hear(plain($('#say').innerHTML), 1); hear(fbText(), 1); } else hear(`${$('.nx h2').textContent}. ${$('.nx p').textContent}`, 1);
+  }
+  else if (d.l) go('l-' + d.l); else if (d.go) go(d.go);
   else if (d.who) { D.cur = d.who; SET.lvl = SET.coach = 0; local(); home(); }
   else if (d.q) { // 두던 판이 있으면 한 번 더 묻는다
     const g = me().game;
@@ -239,13 +275,15 @@ app.addEventListener('click', e => {
 
 // ── 수업 틀 ──
 const frame = (t, n, x) => {
-  app.innerHTML = `<main class="scr"><div class="bar"><button data-go="home">홈</button><h1>${t}</h1>${x ? `<button data-x="${x}">설명</button>` : ''}<div class="dots">${n > 1 ? '<i></i>'.repeat(n) : ''}</div></div><div class="stage"><div class="say" id="say" aria-live="polite"></div><div class="bdw"><div id="bd"></div></div><div class="act" id="act" aria-live="polite"></div></div></main>`;
+  app.innerHTML = `<main class="scr"><div class="bar"><button data-go="home">홈</button><h1>${t}</h1>${x ? `<button data-x="${x}">설명</button>` : ''}<div class="dots">${n > 1 ? '<i></i>'.repeat(n) : ''}</div></div><div class="stage"><div class="say"><div id="say" aria-live="polite"></div>${EAR}</div><div class="bdw"><div id="bd"></div></div><div class="act" id="act" aria-live="polite"></div></div></main>`;
   return new Board($('#bd'));
 };
-const say = (t, s) => { $('#say').innerHTML = `<div>${t}${s ? `<br><small>${s}</small>` : ''}</div>`; };
-const act = h => { $('#act').innerHTML = h; };
+// mute: 화면에만 쓰고 읽지 않는다. 바로 앞과 같은 글은 다시 읽지 않는다.
+const say = (t, s = '', mute) => { $('#say').innerHTML = `<div>${t}${s ? `<br><small>${s}</small>` : ''}</div>`; if (mute) return; const a = plain(t), b = plain(s); if (a !== hs[0]) hear(a); if (b !== hs[1]) hear(b); hs = [a, b]; };
+const fbText = () => { const e = $('#act .fb:not([data-mute])'); return e ? plain(e.innerHTML) : ''; };
+const act = h => { $('#act').innerHTML = h; const t = fbText(), p = hf.replace(/[.\s]+$/, ''); hear(p && t.startsWith(p) ? t.slice(p.length) : t); hf = t; };
 // 단추 하나를 기다린다
-const press = (sel = '[data-a]') => new Promise(r => { for (const b of $$('#act ' + sel)) b.onclick = () => r(b.dataset.a); });
+const press = (sel = '[data-a]') => new Promise(r => { for (const b of $$('#act ' + sel)) b.onclick = () => { hush(); r(b.dataset.a); }; });
 const fb = (ok, t, s = '') => `<div class="fb ${ok === true ? '' : ok === false ? 'no' : 'nt'}"><b>${t}</b>${s}</div>`;
 const nextBtn = (t = '다음') => `<div class="btns"><button class="go" data-a="n">${t}</button></div>`;
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
@@ -272,7 +310,7 @@ async function open(l) {
   if (l.k === 'end') return begin({type: 'cpu', start: l.fens, side: 1, lvl: 5, coach: {1: 1, [-1]: 0}, who: {1: D.cur}, les: l.id});
   const my = tok, B = frame(l.t, l.n, l.k === 'line' ? '' : l.id);
   if (l.k === 'line') return line(l, B, my);
-  if (!PZ) { say('문제를 불러온다.'); try { await load(); } catch (e) { act(fb(false, '문제를 불러오지 못했다.', '인터넷 연결을 확인하라.') + '<div class="btns"><button class="go" data-a="r">다시 시도</button></div>'); await press(); return my === tok && route(); } if (my !== tok) return; }
+  if (!PZ) { say('문제를 불러온다.', '', 1); try { await load(); } catch (e) { act(fb(false, '문제를 불러오지 못했다.', '인터넷 연결을 확인하라.') + '<div class="btns"><button class="go" data-a="r">다시 시도</button></div>'); await press(); return my === tok && route(); } if (my !== tok) return; }
   const intro = !me().les[l.id] || redo === l.id; redo = '';
   if (l.demo && intro) { await demo(l, B, my); if (my !== tok) return; }
   else if (intro) { say(l.d); B.set(new Pos(l.k === 'pz' && l.src !== '*' ? BY[l.src || l.id][0][3] : poolOf(l)[0][3])); if (l.id === 'trade') act(points()); act($('#act').innerHTML + nextBtn('시작')); await press(); if (my !== tok) return; }
@@ -446,7 +484,7 @@ async function qTrade(l, it, B, my) {
 }
 // ── 문제 3: 상대의 노림 ──
 async function qThr(l, it, B, my) {
-  const p = new Pos(it[3] + ' 0 1'), side = -p.t, m = p.find(it[4]); B.turn(side < 0); B.set(p); say('상대의 수를 보라.'); act('');
+  const p = new Pos(it[3] + ' 0 1'), side = -p.t, m = p.find(it[4]); B.turn(side < 0); B.set(p); say('상대의 수를 보라.', '', 1); act('');
   await wait(900); if (my !== tok) return;
   p.do(m); B.set(p, m); snd('mv'); const base = {[m.f]: 'last', [m.to]: 'last'}; B.mark(base);
   const h = p.pass().free()[0]; say(l.q, `너는 ${col(side)}이다.`);
@@ -463,7 +501,7 @@ function punish(p, m) {
 }
 // ── 문제 4: 수 찾기 ──
 async function qPz(l, it, B, my) {
-  const p = new Pos(it[3] + ' 0 1'), mv = it[4].split(' '), side = -p.t; B.turn(side < 0); B.set(p); say('상대의 수를 보라.'); act('');
+  const p = new Pos(it[3] + ' 0 1'), mv = it[4].split(' '), side = -p.t; B.turn(side < 0); B.set(p); say('상대의 수를 보라.', '', 1); act('');
   await wait(700); if (my !== tok) return;
   let m = p.find(mv[0]); p.do(m); B.set(p, m); snd(m.x ? 'cap' : 'mv');
   let last = {[m.f]: 'last', [m.to]: 'last'}, clean = true, tries = 0; const seen = p.copy(), arr = [], hist = [m];
@@ -627,8 +665,9 @@ async function turn() {
   const human = G.type === 'duo' || P.t === G.side, me1 = G.type === 'duo' ? `${esc(D.p[G.who[P.t]].name)}의 차례다. ${col(P.t)}을 둔다.` : `네 차례다. 너는 ${col(G.side)}이다.`;
   if (G.type === 'duo') { const f = !G.fix && P.t < 0; if (B.flip !== f) { await wait(500); if (my !== tok) return; B.turn(f); } }
   B.mark(human ? base() : lastMark()); B.arrows();
-  const chk = P.check();
-  say(human ? (chk ? `체크다. ${me1}` : me1) : '컴퓨터가 생각한다.', human ? (chk ? '킹을 구하라. 피하기, 막기, 잡기가 있다.' : l && l.k === 'end' ? l.d : '상대의 노림을 먼저 찾아라. 그다음 네 수를 찾아라.') : '');
+  const chk = P.check(), eg = l && l.k === 'end'; // 평범한 차례 안내는 매번 읽지 않는다
+  say(human ? (chk ? `체크다. ${me1}` : me1) : '컴퓨터가 생각한다.', human ? (chk ? '킹을 구하라. 피하기, 막기, 잡기가 있다.' : l && l.k === 'end' ? l.d : '상대의 노림을 먼저 찾아라. 그다음 네 수를 찾아라.') : '', !human || !(chk || eg || G.mv.length < 2));
+  if (human && !chk && !eg) hs = ['', ''];
   tools();
   if (human) return B.move(P, m => human1(m, my), base());
   B.stop();
@@ -729,7 +768,7 @@ function over(r) {
   say(T, good ? '질문의 정답률이 85%를 넘었다. 다음 대국에서는 코치를 "경고만 한다"로 바꾸어라.' : '');
   const box = s => `<p><b style="font-size:16px">${G.type === 'duo' ? esc(D.p[G.who[s]].name) : '내 기록'}</b> 공짜로 준 말 ${gave(s)}개, 놓친 공짜 말 ${miss(s)}개${human && G.tips ? `, 힌트 ${G.tips}번` : ''}</p>`;
   const up = mine && G.lvl < 6 && p.win[G.lvl][0] >= 3 ? G.lvl + 1 : 0;
-  act(`<div class="fb nt">${G.type === 'duo' ? box(1) + box(-1) : box(human)}</div><div class="btns"><button ${up ? '' : 'class="go"'} data-go="review">복기</button>${human && G.start === START ? '<button data-again="1">한 판 더</button>' : '<button data-go="play">다시 두기</button>'}${up ? `<button class="go" data-q="${up}">다음 상대: ${up}. ${LVN[up]}</button>` : ''}</div>`);
+  act(`<div class="fb nt" data-mute>${G.type === 'duo' ? box(1) + box(-1) : box(human)}</div><div class="btns"><button ${up ? '' : 'class="go"'} data-go="review">복기</button>${human && G.start === START ? '<button data-again="1">한 판 더</button>' : '<button data-go="play">다시 두기</button>'}${up ? `<button class="go" data-q="${up}">다음 상대: ${up}. ${LVN[up]}</button>` : ''}</div>`);
 }
 // ── 복기 ──
 function review() {
@@ -762,10 +801,12 @@ function family() {
   };
   app.innerHTML = `<main class="scr"><div class="bar"><button data-go="home">홈</button><h1>설정·기록</h1></div><div class="pg">${kid('p1')}${kid('p2')}
     <section class="kid"><div class="fld"><span>소리</span><div class="seg"><button data-s="1" aria-pressed="${!!D.snd}">켜기</button><button data-s="0" aria-pressed="${!D.snd}">끄기</button></div></div>
+    <div class="fld"><span>설명 읽어 주기</span><div class="seg">${[[2, '보통'], [1, '천천히'], [0, '끄기']].map(([v, t]) => `<button data-t="${v}" aria-pressed="${D.tts === v}">${t}</button>`).join('')}</div><small>${canHear() ? '수업 설명, 답, 코치의 말을 소리로 읽는다. 꺼도 스피커 단추를 누르면 읽는다.' : '이 기기에 한국어 음성이 없다. 기기의 음성 설정에서 한국어를 추가하라.'}</small></div>
     <p><small style="color:var(--mute);font-size:14px">${db ? '기록은 계정에 저장된다. 다른 기기에서도 이어진다.' : '기록은 이 기기의 브라우저에만 저장된다.'}</small></p></section></div></main>`;
   for (const k of ['p1', 'p2']) $('#nm-' + k).oninput = e => { D.p[k].name = e.target.value.trim() || (k === 'p1' ? '첫째' : '둘째'); save(k); };
   for (const b of $$('[data-o]')) b.onclick = () => { D.p[b.dataset.o].open = +b.dataset.v; save(b.dataset.o); const y = scrollY; family(); scrollTo(0, y); };
   for (const b of $$('[data-s]')) b.onclick = () => { D.snd = +b.dataset.s; local(); snd('ok'); const y = scrollY; family(); scrollTo(0, y); };
+  for (const b of $$('[data-t]')) b.onclick = () => { D.tts = +b.dataset.t; local(); hush(); const y = scrollY; family(); scrollTo(0, y); if (D.tts) hear('이 빠르기로 읽는다.'); };
   for (const b of $$('[data-r]')) b.onclick = () => { const k = b.dataset.r; if (!b.dataset.y) { b.dataset.y = 1; b.textContent = '정말 지운다. 되돌릴 수 없다.'; return; } D.p[k] = {...blank(D.p[k].name), open: D.p[k].open}; save(k); family(); };
 }
 
